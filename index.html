@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro-Realistic Voxel Sandbox</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none;
+        }
+
+        /* The magic CSS for Texel Splatting / Retro Pixelation */
+        canvas {
+            display: block;
+            width: 100vw !important;
+            height: 100vh !important;
+            image-rendering: pixelated; /* Forces sharp pixel edges when upscaled */
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 20px;
+            height: 20px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.8);
+            box-shadow: 0 0 2px black;
+        }
+        #crosshair::before { top: 9px; left: 0; width: 20px; height: 2px; }
+        #crosshair::after { top: 0; left: 9px; width: 2px; height: 20px; }
+
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            z-index: 20;
+        }
+
+        #instructions {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            margin: 10px;
+            border-radius: 8px;
+            align-self: flex-start;
+            pointer-events: auto;
+            backdrop-filter: blur(4px);
+        }
+
+        #material-selector {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            padding: 20px;
+            background: linear-gradient(transparent, rgba(0,0,0,0.8));
+            pointer-events: auto;
+        }
+
+        .mat-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255,255,255,0.2);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            text-shadow: 1px 1px 2px black;
+        }
+        .mat-btn:hover { background: rgba(255, 255, 255, 0.3); }
+        .mat-btn.active { border-color: #00ffcc; box-shadow: 0 0 10px #00ffcc; background: rgba(0, 255, 204, 0.2); }
+
+        #settings-menu {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 15, 20, 0.95);
+            padding: 20px 30px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+            display: none;
+            pointer-events: auto;
+            z-index: 30;
+            width: 420px;
+            max-height: 90vh;
+            overflow-y: auto;
+            backdrop-filter: blur(10px);
+        }
+
+        h2, h3 { margin-top: 0; color: #00ffcc; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 5px;}
+        
+        .setting-group { margin-bottom: 15px; }
+        .setting-group label { display: block; margin-bottom: 5px; font-size: 13px; color: #ccc;}
+        input[type="range"] { width: 100%; cursor: pointer; accent-color: #00ffcc; }
+        
+        .color-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; background: rgba(255,255,255,0.05); padding: 5px 10px; border-radius: 4px;}
+        .color-row input[type="color"] { border: none; width: 40px; height: 24px; cursor: pointer; background: transparent; }
+
+        .upload-group {
+            background: rgba(255,255,255,0.05);
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+        }
+        .upload-group input[type="file"] { font-size: 11px; margin-top: 5px; color: #888; width: 100%;}
+        
+        #btn-close-settings, #btn-start {
+            background: #00ffcc;
+            color: #000;
+            border: none;
+            padding: 12px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+        }
+        #btn-close-settings:hover, #btn-start:hover { background: #00e6b8; }
+
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 100;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="crosshair"></div>
+
+    <div id="start-screen">
+        <h1 style="color: #00ffcc; font-size: 3em; margin-bottom: 10px;">Voxel Splatter</h1>
+        <p>A Retro-Realistic Sandbox</p>
+        <button id="btn-start" style="width: 200px;">Click to Play</button>
+    </div>
+
+    <div id="ui-layer">
+        <div id="instructions">
+            <strong>Controls:</strong><br>
+            WASD - Move | SPACE - Jump<br>
+            Left Click - Place | Right Click - Remove<br>
+            1-5 or Scroll - Change Material<br>
+            <strong>ESC - Settings</strong>
+        </div>
+
+        <div id="material-selector">
+            <button class="mat-btn active" data-mat="plastic">Plastic</button>
+            <button class="mat-btn" data-mat="neon">Neon</button>
+            <button class="mat-btn" data-mat="glass">Glass</button>
+            <button class="mat-btn" data-mat="light">Light</button>
+            <button class="mat-btn" data-mat="custom">Custom</button>
+        </div>
+    </div>
+
+    <div id="settings-menu">
+        <h2>Game Settings</h2>
+        
+        <div class="setting-group">
+            <label for="pixel-slider">Texel Splatting (Pixelation): <span id="pixel-val">3</span></label>
+            <input type="range" id="pixel-slider" min="1" max="10" step="0.5" value="3">
+        </div>
+        
+        <div class="setting-group">
+            <label for="bloom-slider">Bloom Strength: <span id="bloom-val">1.0</span></label>
+            <input type="range" id="bloom-slider" min="0" max="3" step="0.1" value="1.0">
+        </div>
+
+        <div class="setting-group">
+            <label for="time-slider">Time of Day (Hour): <span id="time-val">12</span></label>
+            <input type="range" id="time-slider" min="0" max="24" step="0.1" value="12">
+        </div>
+
+        <h3>Material Colors</h3>
+        <div class="color-row">
+            <label>Plastic Color</label>
+            <input type="color" id="color-plastic" value="#3498db">
+        </div>
+        <div class="color-row">
+            <label>Neon Color</label>
+            <input type="color" id="color-neon" value="#ff00ff">
+        </div>
+        <div class="color-row">
+            <label>Glass Color</label>
+            <input type="color" id="color-glass" value="#ffffff">
+        </div>
+        <div class="color-row">
+            <label>Light Block Color</label>
+            <input type="color" id="color-light" value="#ffffaa">
+        </div>
+
+        <h3>Light Block Settings</h3>
+        <div class="setting-group">
+            <label for="light-range-slider">Current Light Range: <span id="light-range-val">10</span></label>
+            <input type="range" id="light-range-slider" min="1" max="50" step="1" value="10">
+        </div>
+        <div class="setting-group">
+            <label for="light-intensity-slider">Current Light Intensity: <span id="light-intensity-val">5</span></label>
+            <input type="range" id="light-intensity-slider" min="0.1" max="20" step="0.1" value="5">
+        </div>
+
+        <h3>Custom Material</h3>
+        <div class="upload-group">
+            <label>Color Map (Albedo)</label>
+            <input type="file" id="upload-color" accept="image/*">
+        </div>
+        <div class="upload-group">
+            <label>Normal Map</label>
+            <input type="file" id="upload-normal" accept="image/*">
+        </div>
+        <div class="upload-group">
+            <label>Specular Map (Roughness)</label>
+            <input type="file" id="upload-specular" accept="image/*">
+        </div>
+
+        <button id="btn-close-settings">Resume Game</button>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        // --- Global Variables ---
+        let camera, scene, renderer, composer, controls;
+        let bloomPass, renderPass;
+        let sunLight, ambientLight, skyColor;
+        let raycaster = new THREE.Raycaster();
+        let targetRaycaster = new THREE.Raycaster();
+        
+        const objects = []; 
+        const materialKeys = ['plastic', 'neon', 'glass', 'light', 'custom'];
+        let currentMaterialIndex = 0;
+        let currentMaterialId = materialKeys[currentMaterialIndex];
+        let materials = {};
+        let outlineMesh;
+
+        // Current Config for new placements
+        let config = {
+            lightRange: 10,
+            lightIntensity: 5
+        };
+        
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false, canJump = false;
+        let prevTime = performance.now();
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+
+        const startScreen = document.getElementById('start-screen');
+        const settingsMenu = document.getElementById('settings-menu');
+        const btnStart = document.getElementById('btn-start');
+        const btnCloseSettings = document.getElementById('btn-close-settings');
+        const matButtons = document.querySelectorAll('.mat-btn');
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x87CEEB, 10, 150);
+            skyColor = new THREE.Color(0x87CEEB);
+            scene.background = skyColor;
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.y = 2;
+
+            renderer = new THREE.WebGLRenderer({ antialias: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.body.appendChild(renderer.domElement);
+
+            ambientLight = new THREE.AmbientLight(0x404040, 1.2);
+            scene.add(ambientLight);
+
+            sunLight = new THREE.DirectionalLight(0xffffff, 2.0);
+            sunLight.position.set(50, 100, 50);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.set(2048, 2048);
+            scene.add(sunLight);
+
+            setupMaterials();
+            createWorld();
+
+            const outlineGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
+            const outlineMat = new THREE.LineBasicMaterial({ color: 0x00ffcc });
+            outlineMesh = new THREE.LineSegments(outlineGeo, outlineMat);
+            outlineMesh.visible = false;
+            scene.add(outlineMesh);
+
+            controls = new PointerLockControls(camera, document.body);
+            btnStart.addEventListener('click', () => { startScreen.style.display = 'none'; controls.lock(); });
+            btnCloseSettings.addEventListener('click', () => { settingsMenu.style.display = 'none'; controls.lock(); });
+            controls.addEventListener('lock', () => { settingsMenu.style.display = 'none'; });
+            controls.addEventListener('unlock', () => { if (startScreen.style.display === 'none') settingsMenu.style.display = 'block'; });
+            scene.add(controls.getObject());
+
+            renderPass = new RenderPass(scene, camera);
+            bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.0, 0.4, 0.85);
+            composer = new EffectComposer(renderer);
+            composer.addPass(renderPass);
+            composer.addPass(bloomPass);
+            composer.addPass(new OutputPass());
+
+            updateResolutionScale();
+
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            document.addEventListener('mousedown', onMouseDown);
+            window.addEventListener('wheel', onMouseWheel);
+            window.addEventListener('resize', onWindowResize);
+
+            setupSettingsListeners();
+            setupMaterialUI();
+        }
+
+        function setupMaterials() {
+            const grassTex = createNoiseTexture(256, 100, 100);
+            materials = {
+                grass: new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9, metalness: 0.0 }),
+                plastic: new THREE.MeshStandardMaterial({ color: 0x3498db, roughness: 0.2, metalness: 0.1 }),
+                neon: new THREE.MeshStandardMaterial({ color: 0xff00ff, emissive: 0xff00ff, emissiveIntensity: 2.0 }),
+                glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.9, opacity: 1, transparent: true, roughness: 0.05, ior: 1.5, thickness: 0.5 }),
+                light: new THREE.MeshStandardMaterial({ color: 0xffffaa, emissive: 0xffffaa, emissiveIntensity: 2.0 }),
+                custom: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.2 })
+            };
+        }
+
+        function createNoiseTexture(size, repeatX, repeatY) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size; canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            for (let i = 0; i < size; i++) {
+                for (let j = 0; j < size; j++) {
+                    const r = 20 + Math.random() * 20, g = 80 + Math.random() * 60, b = 20 + Math.random() * 20;
+                    ctx.fillStyle = `rgb(${r},${g},${b})`;
+                    ctx.fillRect(i, j, 1, 1);
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(repeatX, repeatY);
+            return tex;
+        }
+
+        function createWorld() {
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), materials.grass);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+            objects.push(floor);
+
+            const borderMat = new THREE.MeshStandardMaterial({color: 0x444444});
+            const gridGeo = new THREE.BoxGeometry(1, 1, 1);
+            for(let i = -100; i <= 100; i+=2) {
+                [[i, 0.5, -100], [i, 0.5, 100], [-100, 0.5, i], [100, 0.5, i]].forEach(pos => {
+                    const wall = new THREE.Mesh(gridGeo, borderMat);
+                    wall.position.set(...pos);
+                    scene.add(wall);
+                    objects.push(wall);
+                });
+            }
+        }
+
+        function setupSettingsListeners() {
+            document.getElementById('pixel-slider').addEventListener('input', (e) => {
+                document.getElementById('pixel-val').innerText = e.target.value;
+                updateResolutionScale();
+            });
+            document.getElementById('bloom-slider').addEventListener('input', (e) => {
+                bloomPass.strength = parseFloat(e.target.value);
+                document.getElementById('bloom-val').innerText = bloomPass.strength.toFixed(1);
+            });
+            document.getElementById('time-slider').addEventListener('input', (e) => {
+                const hour = parseFloat(e.target.value);
+                document.getElementById('time-val').innerText = hour.toFixed(1);
+                updateTimeOfDay(hour);
+            });
+
+            // Color Modifiers
+            document.getElementById('color-plastic').addEventListener('input', (e) => {
+                materials.plastic.color.set(e.target.value);
+            });
+            document.getElementById('color-neon').addEventListener('input', (e) => {
+                materials.neon.color.set(e.target.value);
+                materials.neon.emissive.set(e.target.value);
+            });
+            document.getElementById('color-glass').addEventListener('input', (e) => {
+                materials.glass.color.set(e.target.value);
+            });
+            document.getElementById('color-light').addEventListener('input', (e) => {
+                materials.light.color.set(e.target.value);
+                materials.light.emissive.set(e.target.value);
+            });
+
+            // Light Configs
+            document.getElementById('light-range-slider').addEventListener('input', (e) => {
+                config.lightRange = parseFloat(e.target.value);
+                document.getElementById('light-range-val').innerText = config.lightRange;
+            });
+            document.getElementById('light-intensity-slider').addEventListener('input', (e) => {
+                config.lightIntensity = parseFloat(e.target.value);
+                document.getElementById('light-intensity-val').innerText = config.lightIntensity.toFixed(1);
+            });
+
+            // Custom Uploads
+            document.getElementById('upload-color').addEventListener('change', (e) => loadTexture(e, 'map', true));
+            document.getElementById('upload-normal').addEventListener('change', (e) => loadTexture(e, 'normalMap', false));
+            document.getElementById('upload-specular').addEventListener('change', (e) => loadTexture(e, 'roughnessMap', false));
+        }
+
+        function loadTexture(event, mapType, isColor) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const loader = new THREE.TextureLoader();
+            loader.load(URL.createObjectURL(file), (texture) => {
+                if (isColor) texture.colorSpace = THREE.SRGBColorSpace;
+                texture.magFilter = texture.minFilter = THREE.NearestFilter;
+                materials.custom[mapType] = texture;
+                materials.custom.needsUpdate = true;
+                selectMaterial(4);
+            });
+        }
+
+        function setupMaterialUI() {
+            matButtons.forEach((btn, index) => btn.addEventListener('click', () => selectMaterial(index)));
+        }
+
+        function selectMaterial(index) {
+            currentMaterialIndex = (index + materialKeys.length) % materialKeys.length;
+            currentMaterialId = materialKeys[currentMaterialIndex];
+            matButtons.forEach((btn, i) => btn.classList.toggle('active', i === currentMaterialIndex));
+        }
+
+        function updateResolutionScale() {
+            const f = parseFloat(document.getElementById('pixel-slider').value);
+            composer.setSize(window.innerWidth / f, window.innerHeight / f);
+        }
+
+        function updateTimeOfDay(hour) {
+            const angle = ((hour - 6) / 12) * Math.PI;
+            sunLight.position.set(Math.cos(angle) * 100, Math.sin(angle) * 100, Math.cos(angle) * 50);
+            if (hour > 5 && hour < 19) {
+                const intensity = Math.max(0, Math.sin(angle));
+                sunLight.intensity = intensity * 2;
+                ambientLight.intensity = 1.0 + intensity * 0.2;
+                skyColor.setHex(hour < 8 || hour > 16 ? 0xFF7E47 : 0x87CEEB);
+            } else {
+                sunLight.intensity = 0; ambientLight.intensity = 0.3; skyColor.setHex(0x050510);
+            }
+            scene.background = scene.fog.color = skyColor;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            updateResolutionScale();
+        }
+
+        function getSnapPosition(intersect) {
+            const pos = new THREE.Vector3().copy(intersect.point).add(intersect.face.normal.clone().multiplyScalar(0.5));
+            return pos.floor().addScalar(0.5);
+        }
+
+        function isPosOccupied(pos) {
+            return objects.some(obj => obj.position.distanceTo(pos) < 0.1);
+        }
+
+        function onMouseDown(event) {
+            if (!controls.isLocked) return;
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const intersects = raycaster.intersectObjects(objects, false);
+            if (intersects.length === 0) return;
+
+            const intersect = intersects[0];
+            if (event.button === 0) { // Left Click - Place
+                const pos = getSnapPosition(intersect);
+                if (!isPosOccupied(pos)) {
+                    const mat = materials[currentMaterialId].clone();
+                    const voxel = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), mat);
+                    voxel.position.copy(pos);
+                    voxel.castShadow = voxel.receiveShadow = true;
+
+                    // Specialized logic for Light blocks
+                    if (currentMaterialId === 'light') {
+                        const pLight = new THREE.PointLight(mat.color.getHex(), config.lightIntensity, config.lightRange);
+                        pLight.position.copy(pos);
+                        pLight.castShadow = true;
+                        // Reduce shadow map res for performance with many lights
+                        pLight.shadow.mapSize.width = 256;
+                        pLight.shadow.mapSize.height = 256;
+                        scene.add(pLight);
+                        voxel.userData.associatedLight = pLight;
+                    }
+
+                    scene.add(voxel);
+                    objects.push(voxel);
+                }
+            } else if (event.button === 2 && intersect.object !== objects[0]) { // Right Click - Remove
+                if (intersect.object.userData.associatedLight) {
+                    scene.remove(intersect.object.userData.associatedLight);
+                }
+                scene.remove(intersect.object);
+                objects.splice(objects.indexOf(intersect.object), 1);
+            }
+        }
+
+        function onKeyDown(e) {
+            if (e.code.startsWith('Digit')) {
+                const num = parseInt(e.code.slice(-1)) - 1;
+                if (num >= 0 && num < materialKeys.length) selectMaterial(num);
+            }
+            if (e.code === 'KeyW') moveForward = true;
+            if (e.code === 'KeyS') moveBackward = true;
+            if (e.code === 'KeyA') moveLeft = true;
+            if (e.code === 'KeyD') moveRight = true;
+            if (e.code === 'Space' && canJump) { velocity.y += 10; canJump = false; }
+        }
+
+        function onKeyUp(e) {
+            if (e.code === 'KeyW') moveForward = false;
+            if (e.code === 'KeyS') moveBackward = false;
+            if (e.code === 'KeyA') moveLeft = false;
+            if (e.code === 'KeyD') moveRight = false;
+        }
+
+        function onMouseWheel(e) {
+            if (controls.isLocked) selectMaterial(currentMaterialIndex + (e.deltaY > 0 ? 1 : -1));
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = performance.now();
+            if (controls.isLocked) {
+                const delta = (time - prevTime) / 1000;
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+                velocity.y -= 9.8 * 3.0 * delta;
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+                if (moveForward || moveBackward) velocity.z -= direction.z * 50.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 50.0 * delta;
+
+                raycaster.ray.origin.copy(controls.getObject().position);
+                raycaster.ray.origin.y -= 1;
+                raycaster.ray.direction.set(0, -1, 0);
+                const groundInt = raycaster.intersectObjects(objects, false);
+                let onObject = false;
+                if (groundInt.length > 0 && groundInt[0].distance < 1) {
+                    onObject = true; velocity.y = Math.max(0, velocity.y);
+                    controls.getObject().position.y = groundInt[0].point.y + 2;
+                    canJump = true;
+                }
+                controls.moveRight(-velocity.x * delta);
+                controls.moveForward(-velocity.z * delta);
+                controls.getObject().position.y += (velocity.y * delta);
+                if (controls.getObject().position.y < 2 && !onObject) {
+                    velocity.y = 0; controls.getObject().position.y = 2; canJump = true;
+                }
+
+                targetRaycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+                const targets = targetRaycaster.intersectObjects(objects, false);
+                if (targets.length > 0) {
+                    const pos = getSnapPosition(targets[0]);
+                    outlineMesh.position.copy(pos);
+                    outlineMesh.visible = !isPosOccupied(pos);
+                } else outlineMesh.visible = false;
+            } else outlineMesh.visible = false;
+            prevTime = time;
+            composer.render();
+        }
+    </script>
+</body>
+</html>
